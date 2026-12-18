@@ -6,6 +6,14 @@ const env = [
   `DB_PASSWORD=${randomBytes(24).toString('hex')}`,
   `APP_SECRET=${randomBytes(32).toString('hex')}`,
   `DATA_KEY=${randomBytes(32).toString('base64')}`,
+  `BACKUP_PASSWORD=${randomBytes(32).toString('hex')}`,
+  '',
+  '# للخادم الحقيقي فقط',
+  'DOMAIN=',
+  'SMS_PROVIDER=twilio',
+  'TWILIO_ACCOUNT_SID=',
+  'TWILIO_AUTH_TOKEN=',
+  'TWILIO_FROM=',
 ].join('\n') + '\n';
 
 try {

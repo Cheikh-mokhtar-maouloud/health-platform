@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, Max, Min, ValidateNested } from 'class-validator';
+import { IsDefined, IsIn, IsInt, IsOptional, Max, Min, ValidateNested } from 'class-validator';
 import { audit } from './audit';
 import { Db, isDuplicate } from './db';
 import { Actor, CurrentActor, Member, SignedIn } from './guard';
@@ -24,7 +24,7 @@ class ApplyDto {
   @Text(120) displayName: string;
   @Text(60) licenseNo: string;
   @IsOptional() @Text(80) specialty?: string;
-  @Type(() => FacilityDto) @ValidateNested() facility: FacilityDto;
+  @IsDefined() @Type(() => FacilityDto) @ValidateNested() facility: FacilityDto;
 }
 class AddStaffDto {
   @IsPhone() phone: string;
@@ -117,6 +117,13 @@ export class MembersService {
        WHERE m.status = 'pending' ORDER BY m.created_at`);
   }
 
+  active() {
+    return this.db.all(
+      `SELECT m.id, m.user_id AS "userId", m.role, m.display_name AS "displayName", m.license_no AS "licenseNo", m.status, u.phone, f.name AS facility, f.area
+       FROM memberships m JOIN users u ON u.id = m.user_id JOIN facilities f ON f.id = m.facility_id
+       WHERE m.status IN ('active','suspended') ORDER BY m.status, m.display_name LIMIT 500`);
+  }
+
   async review(actor: Actor, id: string, decision: 'active' | 'rejected') {
     try {
       await this.db.tx(async (c) => {
@@ -191,6 +198,9 @@ export class AdminController {
 
   @Member('membership.review') @Get('applications')
   list() { return this.members.applications(); }
+
+  @Member('membership.review') @Get('members')
+  active() { return this.members.active(); }
 
   @Member('membership.review') @HttpCode(204) @Post('memberships/:id/approve')
   approve(@CurrentActor() a: Actor, @Param('id', ParseUUIDPipe) id: string) { return this.members.review(a, id, 'active'); }

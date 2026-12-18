@@ -5,13 +5,14 @@ import { ApiTags } from '@nestjs/swagger';
 import { IsIn, IsISO8601, Matches } from 'class-validator';
 import { randomInt } from 'node:crypto';
 import { audit } from './audit';
-import { Db, isDuplicate } from './db';
+import { clock } from './clock';
+import { Db, isDuplicate, Queryable } from './db';
 import { Actor, CurrentActor, SignedIn } from './guard';
 import { Text } from './phone';
 
 const RELATIONS = ['self', 'child', 'parent', 'spouse', 'other'] as const;
 
-class CreatePatientDto {
+export class CreatePatientDto {
   @Text(120) fullName: string;
   @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsISO8601({ strict: true }) birthDate: string;
   @IsIn(['female', 'male']) sex: 'female' | 'male';
@@ -36,31 +37,28 @@ export class PatientsService {
     return p;
   }
 
-  async create(actor: Actor, dto: CreatePatientDto) {
-    if (dto.birthDate > new Date().toISOString().slice(0, 10) || dto.birthDate < '1900-01-01') {
-      throw new BadRequestException('تاريخ الميلاد غير صحيح');
+  /** يضيف ملفًا إلى حساب. تستعمله العائلة، والعيادة عند استقبال مريض جديد. */
+  async insert(q: Queryable, ownerId: string, dto: CreatePatientDto, actor: Actor): Promise<string> {
+    if (dto.birthDate > clock.today() || dto.birthDate < '1900-01-01') throw new BadRequestException('تاريخ الميلاد غير صحيح');
+    await q.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [ownerId]);
+    const { rows: [{ n }] } = await q.query('SELECT count(*)::int AS n FROM patient_guardians WHERE user_id = $1', [ownerId]);
+    if (n >= 20) throw new ConflictException('بلغ الحساب العائلي الحد الأقصى');
+    // رقم عشوائي، حتى لا تُخمَّن أرقام المرضى بالتسلسل
+    let row: any;
+    for (let i = 0; i < 5 && !row; i++) {
+      ({ rows: [row] } = await q.query(
+        `INSERT INTO patients (health_no, full_name, birth_date, sex) VALUES ($1,$2,$3,$4) ON CONFLICT (health_no) DO NOTHING RETURNING id`,
+        [`MR-${randomInt(10_000_000, 100_000_000)}`, dto.fullName, dto.birthDate, dto.sex]));
     }
+    if (!row) throw new Error('Could not allocate a health number');
+    await q.query('INSERT INTO patient_guardians (patient_id, user_id, relation) VALUES ($1,$2,$3)', [row.id, ownerId, dto.relation]);
+    await audit(q, actor, { action: 'patient.create', targetType: 'patient', targetId: row.id });
+    return row.id as string;
+  }
+
+  async create(actor: Actor, dto: CreatePatientDto) {
     try {
-      const id = await this.db.tx(async (c) => {
-        await c.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [actor.userId]);
-        const { rows: [{ n }] } = await c.query(
-          'SELECT count(*)::int AS n FROM patient_guardians WHERE user_id = $1', [actor.userId]);
-        if (n >= 20) throw new ConflictException('بلغ الحساب العائلي الحد الأقصى');
-        // رقم عشوائي، حتى لا تُخمَّن أرقام المرضى بالتسلسل
-        let row;
-        for (let i = 0; i < 5 && !row; i++) {
-          ({ rows: [row] } = await c.query(
-            `INSERT INTO patients (health_no, full_name, birth_date, sex) VALUES ($1,$2,$3,$4)
-             ON CONFLICT (health_no) DO NOTHING RETURNING id`,
-            [`MR-${randomInt(10_000_000, 100_000_000)}`, dto.fullName, dto.birthDate, dto.sex]));
-        }
-        if (!row) throw new Error('Could not allocate a health number');
-        await c.query('INSERT INTO patient_guardians (patient_id, user_id, relation) VALUES ($1,$2,$3)',
-          [row.id, actor.userId, dto.relation]);
-        await audit(c, actor, { action: 'patient.create', targetType: 'patient', targetId: row.id });
-        return row.id as string;
-      });
-      return this.get(actor, id);
+      return await this.get(actor, await this.db.tx((c) => this.insert(c, actor.userId, dto, actor)));
     } catch (e) {
       if (isDuplicate(e)) throw new ConflictException('لديك ملف شخصي من قبل');
       throw e;

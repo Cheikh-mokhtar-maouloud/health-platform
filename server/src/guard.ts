@@ -56,7 +56,9 @@ export class AccessGuard implements CanActivate {
     if (access.kind === 'public') return true;
 
     const req = ctx.switchToHttp().getRequest<Request & { actor: Actor }>();
-    const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
+    // تطبيق الهاتف يرسل Bearer، والمتصفح يرسل ملف ارتباط لا تقرؤه الصفحة
+    const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1]
+      ?? /(?:^|;\s*)sid=([A-Za-z0-9_-]{43})(?:;|$)/.exec(req.headers.cookie ?? '')?.[1];
     const session = token && (await this.db.one(
       `SELECT id, user_id, coalesce(strong_until > now(), false) AS strong FROM sessions
        WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()`,

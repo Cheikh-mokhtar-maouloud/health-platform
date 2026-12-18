@@ -5,159 +5,203 @@
 <h1 align="center">Health Platform</h1>
 
 <p align="center">
-  Backend for a national health platform: authentication and roles, patient records opened only with patient consent, prescriptions, and long-term medication shares.
+  One app for patients, doctors, secretaries, pharmacies, laboratories and administrators, in Arabic and French.
   <br />
-  Built with <b>TypeScript</b>, <b>NestJS</b> and <b>PostgreSQL</b>.
+  It runs in the browser on desktop and mobile, and can be installed on a phone's home screen like an app.
+  <br />
+  Built with <b>TypeScript</b>, <b>NestJS</b>, <b>PostgreSQL</b> and <b>React</b>.
 </p>
 
-> ⚠️ **Do not enter real patient data yet.** See [Before production use](#before-production-use).
+> ⚠️ **Do not enter real patient data** until every item in [Before the first patient](#before-the-first-patient) is done.
 
 ## Table of contents
 
 - [Screenshots](#screenshots)
 - [Features](#features)
 - [Tech stack](#tech-stack)
-- [Getting started](#getting-started)
-- [Trying the login flow](#trying-the-login-flow)
-- [Patient record and consent](#patient-record-and-consent)
-- [Prescriptions and shares](#prescriptions-and-shares)
-- [Roles and permissions](#roles-and-permissions)
-- [Branding and splash screen](#branding-and-splash-screen)
-- [Tests](#tests)
-- [Before production use](#before-production-use)
+- [Project structure](#project-structure)
+- [Running locally](#running-locally)
+- [Deploying to a real server](#deploying-to-a-real-server)
+- [Who sees what](#who-sees-what)
+- [Rules to be confirmed by specialists](#rules-to-be-confirmed-by-specialists)
+- [Before the first patient](#before-the-first-patient)
+- [For developers](#for-developers)
 
 ## Screenshots
 
+All screenshots come from the browser demo with fictional data. The dark bar at the top only exists in the demo: it switches between roles and shows the simulated SMS messages.
+
 ### Mobile app
 
-_Coming soon._
+| Patient | Patient (Arabic) | Doctor | Pharmacy | Laboratory |
+|:---:|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/mobile-patient.png" width="180" alt="Patient home on mobile" /> | <img src="docs/screenshots/mobile-patient-ar.png" width="180" alt="Patient home on mobile, Arabic" /> | <img src="docs/screenshots/mobile-doctor.png" width="180" alt="Doctor day view on mobile" /> | <img src="docs/screenshots/mobile-pharmacy.png" width="180" alt="Pharmacy prescription check on mobile" /> | <img src="docs/screenshots/mobile-lab.png" width="180" alt="Laboratory view on mobile" /> |
 
 ### Dashboard
 
-_Coming soon._
+**Doctor: appointments of the day**
+
+<img src="docs/screenshots/dashboard-doctor.png" alt="Doctor dashboard" />
+
+**Secretary: clinic appointments**
+
+<img src="docs/screenshots/dashboard-secretary.png" alt="Secretary dashboard" />
+
+**Pharmacy: prescription check and dispensing**
+
+<img src="docs/screenshots/dashboard-pharmacy.png" alt="Pharmacy dashboard" />
+
+**Administration: license review, emergency access and audit log**
+
+<img src="docs/screenshots/dashboard-admin.png" alt="Admin dashboard" />
 
 ## Features
 
 - **Passwordless login**: one-time code sent by SMS, plus TOTP two-factor authentication for professionals and admins.
-- **Role-based access**: patients, doctors, secretaries, pharmacists, laboratories, facility owners and admins. Anything not explicitly allowed is denied.
-- **Consent-based record access**: a doctor can open a patient's record only with a code sent to the patient's phone, for 24 hours.
+- **Role-based access**: patient, doctor, secretary, pharmacy, laboratory and admin. Anything not explicitly allowed is denied.
+- **Consent-based record access**: a doctor opens a patient's record only with a code sent to the patient's phone, for 24 hours.
 - **Emergency access**: one hour, with a written reason, an SMS to the patient and admin review.
-- **Prescriptions and long-term medication**: shares are released on schedule, so missed months never pile up.
-- **Single valid copy**: reprinting a prescription cancels the old number and QR code.
-- **Unregistered pharmacies**: scanning the paper QR code opens a public page where the dispensing is confirmed with a code sent to the patient.
-- **Audit log**: every sensitive action is recorded and protected from the application.
+- **Family accounts**: a patient manages the records and appointments of their family members.
+- **Appointments**: booking, queue numbers, walk-ins and doctor schedules.
+- **Prescriptions and long-term medication**: shares are released on schedule, so missed months never pile up. Reprinting cancels the old number and QR code.
+- **Pharmacy**: scan the QR code with the camera, dispense, manage stock.
+- **Laboratory**: sees only the tests that were ordered, and returns the results.
+- **Record export**: the patient can download their record as PDF.
+- **Audit log**: every sensitive action is recorded and cannot be edited or deleted from the application.
+- **Bilingual**: Arabic (right-to-left) and French, switchable at any time.
+- **Installable (PWA)**: added to the phone's home screen. Only the interface is cached on the phone, never medical data.
 
 ## Tech stack
 
 | Layer | Technology |
 |---|---|
 | Language | TypeScript |
-| Framework | NestJS 11 (Express) |
+| Backend | NestJS 11 (Express), Swagger / OpenAPI at `/docs` |
 | Database | PostgreSQL 16 |
-| API docs | Swagger / OpenAPI (`/docs`) |
-| Security | Helmet, rate limiting (`@nestjs/throttler`), encrypted TOTP secrets |
-| Runtime | Node.js 22, Docker Compose |
-
-## Getting started
-
-You need **Node.js 22** and **Docker Desktop**. From this folder:
-
-```bash
-node setup.mjs                      # creates .env with random secrets (once)
-docker compose up --build -d
-docker compose exec server node dist/src/cli/create-admin.js 20000001 "Admin"
-```
-
-Then open **http://localhost:3000/docs** to try every endpoint from the browser.
-
-In development, login codes are not sent by real SMS. They are printed in the logs:
-
-```bash
-docker compose logs -f server
-```
-
-## Trying the login flow
-
-1. `POST /auth/otp/request` with a phone number, then copy the code from the logs.
-2. `POST /auth/otp/verify` with the code. Copy the `token` and paste it in the **Authorize** button.
-3. Professionals and admins: `POST /auth/totp/enroll`, then add the `secret` to Google Authenticator or a similar app.
-4. `POST /auth/totp/verify` with the app code. The verification stays valid for 12 hours.
-5. `GET /me` shows your membership ID. Send it as `x-membership-id` with professional requests.
-
-## Patient record and consent
-
-1. Doctor: `POST /access/requests` with the patient's health number. A 4-digit code is sent to the patient's phone.
-2. Doctor: `POST /access/requests/:id/unlock` with the code. The record is opened for 24 hours, for this doctor only.
-3. `GET /records/:patientId` shows the record and who wrote each visit. Corrections keep the original.
-4. Patient: `GET /patients/:id/access` shows who opened their record, and lets them close access at any time.
-5. Emergency access lasts one hour, requires a written reason, notifies the patient by SMS and is reviewed by an admin.
-
-## Prescriptions and shares
-
-- `shares: 1` is a regular prescription; more than one means long-term medication. All calculations are in `server/src/shares.ts`.
-- A share opens `earlyDays` (7 days) before its due date. Due dates are counted from the start date, not from the pickup date.
-- A share closes when the next one opens, so missed months never accumulate.
-- Only one valid copy: reprinting (`/prescriptions/:id/reissue`) cancels the old number and QR code; the balance does not change.
-- An unregistered pharmacy scans the QR code on the paper, which opens the `/v` page, and records the dispensing with a code sent to the patient.
-- A regular prescription is valid for 90 days unless the doctor sets otherwise. Check this value with the Ministry of Health.
-- The allergy warning in `server/src/drugs.ts` is a short demo list, **not** a medical reference.
-
-Reminders: run this command once a day from the server scheduler:
-
-```bash
-docker compose exec server node dist/src/cli/reminders.js
-```
-
-## Roles and permissions
-
-| Role | Permissions |
-|---|---|
-| Patient | Their own record and their family account records only |
-| Doctor | Read and write records, prescriptions, lab orders, appointments |
-| Secretary | Appointments only |
-| Pharmacist | Dispense prescriptions |
-| Laboratory | Lab results |
-| Facility owner | Add and suspend staff at their facility |
-| Admin | Review licenses and emergency access, suspend accounts, audit log. **Cannot see medical records** |
-
-The table lives in `server/src/permissions.ts`; anything not listed there is denied. Lab and appointment services are built in the next phases.
-
-## Branding and splash screen
-
-The `brand` folder contains the static and animated logo (SVG), the app icon, `splash.html` for the web, and `logo-lottie.json` for the mobile app via Lottie.
-
-## Tests
-
-The test database is **completely wiped** on every run, and its name must contain `test`.
-
-```bash
-cd server
-npm ci
-TEST_DATABASE_URL=postgres://USER:PASSWORD@localhost:5432/health_test npm test
-```
+| Frontend | React 18, bundled with esbuild, PWA |
+| Security | Helmet, rate limiting, encrypted secrets and PDFs, TOTP |
+| Browser demo | PGlite (PostgreSQL in WebAssembly), no server needed |
+| Runtime | Node.js 22, Docker Compose, automatic HTTPS in production |
 
 ## Project structure
 
+| Folder | Content |
+|---|---|
+| `server` | Backend: TypeScript, NestJS and PostgreSQL, with tests |
+| `web` | Interfaces for every role (React), plus the browser demo in `web/demo` |
+| `brand` | Static and animated logo, splash screen and Lottie file |
+
 ```
 .
-├── brand/               # logo, app icon, splash screen, Lottie animation
+├── brand/                  # logo, app icon, splash screen, Lottie animation
+├── docs/screenshots/       # images used in this README
 ├── server/
-│   ├── migrations/      # SQL migrations
-│   ├── public/          # public prescription verification page (/v)
-│   ├── src/             # NestJS application
-│   │   └── cli/         # migrate, create-admin, reminders
+│   ├── migrations/         # SQL migrations
+│   ├── public/             # served files, including the prescription check page (/v)
+│   ├── src/                # NestJS application
+│   │   └── cli/            # migrate, create-admin, reminders
 │   └── test/
-├── docker-compose.yml
-└── setup.mjs            # generates .env secrets
+├── web/
+│   ├── src/                # React app for all roles
+│   ├── static/             # index.html, manifest, service worker, icons
+│   └── demo/               # build of the serverless browser demo
+├── Dockerfile
+├── docker-compose.yml      # local
+├── docker-compose.prod.yml # production
+└── setup.mjs               # generates .env with random secrets
 ```
 
-## Before production use
+## Running locally
 
-- Connect an SMS provider in `server/src/sms.ts`. The server refuses to start in `production` mode until this is done.
-- Run it behind HTTPS and set `NODE_ENV=production`, `PUBLIC_URL`, `WEB_ORIGIN` and `TRUST_PROXY`.
-- Keep a safe copy of `DATA_KEY`, stored separately from database backups. If it is lost, every professional must re-enroll their authenticator app.
-- Use a database account with limited privileges. The audit log is protected from the application, not from the database owner.
-- Enable encrypted backups and test restoring them.
-- Rate limiting per IP is kept in server memory. If you run more than one server, move it to Redis.
-- Enroll admin and professional accounts in an authenticator app right after creating them. Until then, a phone number is enough to activate them.
-- Get an independent security review and approval from the data protection authority.
+You need **Docker Desktop** and **Node.js 22**:
+
+```bash
+node setup.mjs
+docker compose up --build -d
+```
+
+Open http://localhost:3000. The top bar switches between roles, and the **SMS** button shows the simulated SMS messages.
+
+## Deploying to a real server
+
+You need a Linux server with Docker, a domain name pointing to it, and an SMS provider account.
+
+1. Run `node setup.mjs`, then fill in `DOMAIN` and the `TWILIO` settings in `.env`.
+2. Start:
+
+   ```bash
+   docker compose -f docker-compose.prod.yml up --build -d
+   ```
+
+3. Create the admin account, then log in with it right away and enable the authenticator app:
+
+   ```bash
+   docker compose -f docker-compose.prod.yml exec app node dist/src/cli/create-admin.js 2XXXXXXX "Admin"
+   ```
+
+This includes an automatic HTTPS certificate, a daily reminder at 9:00 UTC, and an encrypted daily backup in `backups`.
+
+For an SMS provider other than Twilio, add it in `server/src/sms.ts`.
+
+### Restoring a backup
+
+```bash
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass pass:BACKUP_PASSWORD -in health-YYYY-MM-DD.dump.enc -out health.dump
+docker compose -f docker-compose.prod.yml exec -T db pg_restore -U health -d health --clean --if-exists < health.dump
+```
+
+**Keep the `.env` file somewhere safe, away from the server.** If `DATA_KEY` is lost, old PDF files and prescription codes are lost with it.
+
+## Who sees what
+
+| Role | Can |
+|---|---|
+| Patient | Their record and their family's: booking, consent, prescriptions, tests, who opened the record, download |
+| Doctor | The record after patient consent (24 hours), visits, prescriptions, lab orders, their appointments |
+| Secretary | Appointments of their clinic's doctors only. Cannot see records or diagnoses |
+| Pharmacy | The prescription, patient name, age and allergies. Cannot see diagnoses |
+| Laboratory | Ordered tests only |
+| Admin | Licenses, emergency access and the audit log. **Cannot see medical records** |
+
+Permissions live in `server/src/permissions.ts`; anything not listed there is denied.
+
+## Rules to be confirmed by specialists
+
+These are choices made in the code, not official rules:
+
+- A regular prescription is valid for 90 days (`prescriptions.ts`).
+- A long-term medication share opens 7 days before its due date and closes when the next one opens (`shares.ts`).
+- The allergy warning knows the penicillin family, or an exact name match only (`drugs.ts`). It is **not** a medical reference.
+- Emergency access lasts one hour; normal access lasts 24 hours (`access.ts`).
+
+## Before the first patient
+
+- [ ] Independent security review.
+- [ ] Authorization from the data protection authority, including where the data may be hosted.
+- [ ] Ministry of Health approval of the e-prescription and dispensing rules.
+- [ ] A pharmacist replaces the allergy list with an approved drug database.
+- [ ] Test restoring a backup.
+- [ ] Pilot with two doctors and two pharmacies using fictional data.
+- [ ] Privacy policy and terms of use.
+- [ ] A person responsible for monitoring and updating the server.
+
+## For developers
+
+```bash
+# Frontend (built into server/public)
+cd web && npm ci && npm run build
+
+# Backend
+cd server && npm ci && npm run build
+# The test database is wiped on every run, and its name must contain "test"
+TEST_DATABASE_URL=postgres://USER:PASS@localhost:5432/health_test npm test
+
+# Browser demo with no server (build the backend first)
+cd web && npm run demo   # output in web/demo-dist
+```
+
+- API documentation is served at `/docs` outside production mode.
+- The audit log, visits, dispensings and results cannot be edited or deleted from the application. The database owner can, so give the application a restricted database account.
+- Rate limiting is kept in server memory. With more than one server, move it to Redis.
+- The app needs an internet connection. Only the interface is cached on the phone; no medical data is stored there.
+- To publish on Google Play and the App Store, wrap the site with a tool such as Capacitor.

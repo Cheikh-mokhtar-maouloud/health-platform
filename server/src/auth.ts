@@ -1,12 +1,14 @@
 import {
   BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, HttpException, Injectable,
-  Ip, Patch, Post, ServiceUnavailableException, UnauthorizedException,
+  Ip, Patch, Post, Res, ServiceUnavailableException, UnauthorizedException,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { IsUUID, Matches } from 'class-validator';
+import type { Response } from 'express';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { audit } from './audit';
+import { config } from './config';
 import { base32, decrypt, encrypt, hashOtp, hashToken, matchTotp, newOtp, newToken, sameBytes } from './crypto';
 import { Db } from './db';
 import { Actor, CurrentActor, Member, Public, SignedIn } from './guard';
@@ -15,6 +17,10 @@ import { IsPhone, Text } from './phone';
 import { SmsSender } from './sms';
 
 const MAX_TRIES = 5;
+
+/** SameSite=Strict يمنع المواقع الأخرى من استعمال الجلسة */
+export const setSessionCookie = (res: Response, token: string) =>
+  res.cookie('sid', token, { httpOnly: true, sameSite: 'strict', secure: config.production, path: '/', maxAge: 30 * 24 * 3600_000 });
 
 class RequestOtpDto {
   @IsPhone() phone: string;
@@ -88,13 +94,13 @@ export class AuthService {
       `SELECT id, phone, full_name AS "fullName", totp_confirmed_at IS NOT NULL AS "totpEnabled" FROM users WHERE id = $1`,
       [userId]);
     const rows = await this.db.all(
-      `SELECT m.id, m.role, m.status, m.is_owner, f.id AS facility_id, f.name AS facility_name, f.type AS facility_type
+      `SELECT m.id, m.role, m.status, m.is_owner, m.display_name, f.id AS facility_id, f.name AS facility_name, f.type AS facility_type
        FROM memberships m LEFT JOIN facilities f ON f.id = m.facility_id WHERE m.user_id = $1 ORDER BY m.created_at`,
       [userId]);
     return {
       ...user,
       memberships: rows.map((m) => ({
-        id: m.id, role: m.role, status: m.status, isOwner: m.is_owner,
+        id: m.id, role: m.role, status: m.status, isOwner: m.is_owner, displayName: m.display_name,
         facility: m.facility_id && { id: m.facility_id, name: m.facility_name, type: m.facility_type },
         permissions: m.status === 'active' ? permissionsOf(m.role, m.is_owner) : [],
       })),
@@ -170,7 +176,11 @@ export class AuthController {
 
   @Public() @Throttle({ default: { limit: 60, ttl: 600_000 } }) @HttpCode(200)
   @Post('auth/otp/verify')
-  verify(@Body() dto: VerifyOtpDto, @Ip() ip: string) { return this.auth.verifyOtp(dto.challengeId, dto.code, ip); }
+  async verify(@Body() dto: VerifyOtpDto, @Ip() ip: string, @Res({ passthrough: true }) res: Response) {
+    const r = await this.auth.verifyOtp(dto.challengeId, dto.code, ip);
+    setSessionCookie(res, r.token);
+    return r;
+  }
 
   @SignedIn() @Post('auth/totp/enroll')
   enroll(@CurrentActor() actor: Actor) { return this.auth.enrollTotp(actor); }
@@ -179,10 +189,13 @@ export class AuthController {
   totp(@CurrentActor() actor: Actor, @Body() dto: TotpDto) { return this.auth.verifyTotp(actor, dto.code); }
 
   @SignedIn() @HttpCode(204) @Post('auth/logout')
-  logout(@CurrentActor() actor: Actor) { return this.auth.logout(actor); }
+  async logout(@CurrentActor() actor: Actor, @Res({ passthrough: true }) res: Response) {
+    await this.auth.logout(actor);
+    res.clearCookie('sid', { path: '/' });
+  }
 
   @SignedIn() @Get('me')
-  me(@CurrentActor() actor: Actor) { return this.auth.me(actor.userId); }
+  async me(@CurrentActor() actor: Actor) { return { ...(await this.auth.me(actor.userId)), strong: actor.strong }; }
 
   @SignedIn() @Patch('me')
   rename(@CurrentActor() actor: Actor, @Body() dto: NameDto) { return this.auth.rename(actor, dto.fullName); }

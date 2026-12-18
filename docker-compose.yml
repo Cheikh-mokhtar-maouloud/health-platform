@@ -1,30 +1,22 @@
-# للتطوير على حاسوبك. الاستضافة الحقيقية تحتاج إلى HTTPS ونسخ احتياطي مشفّر.
+# تجربة محلية: حسابات وهمية ورسائل تظهر على الشاشة. افتح http://localhost:3000
+# للاستعمال الحقيقي استعمل docker-compose.prod.yml
 services:
   db:
     image: postgres:16-alpine
-    environment:
-      POSTGRES_DB: health
-      POSTGRES_USER: health
-      POSTGRES_PASSWORD: ${DB_PASSWORD:?run node setup.mjs first}
-    volumes: [db:/var/lib/postgresql/data]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U health -d health"]
-      interval: 3s
-      retries: 20
+    environment: { POSTGRES_DB: health, POSTGRES_USER: health, POSTGRES_PASSWORD: "${DB_PASSWORD:?run node setup.mjs first}" }
+    volumes: [demo-db:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U health -d health"], interval: 3s, retries: 20 }
 
-  server:
-    build: ./server
-    command: sh -c "node dist/src/cli/migrate.js && exec node dist/src/main.js"
+  app:
+    build: .
     environment:
       DATABASE_URL: postgres://health:${DB_PASSWORD}@db:5432/health
       APP_SECRET: ${APP_SECRET}
       DATA_KEY: ${DATA_KEY}
-      NODE_ENV: development
-      SMS_PROVIDER: console
-      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
+      DEMO: "1"
+      PUBLIC_URL: http://localhost:3000
     ports: ["127.0.0.1:3000:3000"]
-    depends_on:
-      db: { condition: service_healthy }
+    depends_on: { db: { condition: service_healthy } }
 
 volumes:
-  db:
+  demo-db:

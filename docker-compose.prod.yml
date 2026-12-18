@@ -1,0 +1,52 @@
+# الخادم الحقيقي: HTTPS تلقائي، وتذكير يومي، ونسخة احتياطية يومية مشفّرة
+#   docker compose -f docker-compose.prod.yml up --build -d
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_DB: health, POSTGRES_USER: health, POSTGRES_PASSWORD: "${DB_PASSWORD:?}" }
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U health -d health"], interval: 5s, retries: 20 }
+
+  app: &app
+    build: .
+    restart: unless-stopped
+    environment: &env
+      NODE_ENV: production
+      DATABASE_URL: postgres://health:${DB_PASSWORD}@db:5432/health
+      APP_SECRET: ${APP_SECRET:?}
+      DATA_KEY: ${DATA_KEY:?}
+      PUBLIC_URL: https://${DOMAIN:?}
+      TRUST_PROXY: "1"
+      SMS_PROVIDER: ${SMS_PROVIDER:?}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_FROM: ${TWILIO_FROM:-}
+    depends_on: { db: { condition: service_healthy } }
+
+  reminders:
+    <<: *app
+    environment: *env
+    # كل يوم الساعة 9 صباحًا بتوقيت موريتانيا (UTC)
+    command: ["sh", "-c", "while :; do now=$$(date -u +%s); next=$$(( (now / 86400) * 86400 + 32400 )); [ $$next -le $$now ] && next=$$((next + 86400)); sleep $$((next - now)); node dist/src/cli/reminders.js || true; done"]
+
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment: { PGPASSWORD: "${DB_PASSWORD}", BACKUP_PASSWORD: "${BACKUP_PASSWORD:?}" }
+    volumes: [./backups:/backups]
+    depends_on: { db: { condition: service_healthy } }
+    # تُحفظ 30 يومًا. انسخ المجلد إلى مكان آخر غير هذا الخادم.
+    command: ["sh", "-c", "apk add --no-cache openssl >/dev/null && while :; do f=/backups/health-$$(date -u +%F).dump.enc; pg_dump -h db -U health -Fc health > /tmp/d && openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:BACKUP_PASSWORD -in /tmp/d -out $$f.part && mv $$f.part $$f; rm -f /tmp/d; find /backups -name '*.enc' -mtime +30 -delete; sleep 86400; done"]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN} --to app:3000
+    ports: ["80:80", "443:443"]
+    volumes: [caddy:/data]
+    depends_on: [app]
+
+volumes:
+  db:
+  caddy:

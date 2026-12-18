@@ -8,7 +8,9 @@ import { audit } from './audit';
 import { Db, isDuplicate, Queryable } from './db';
 import { Actor, CurrentActor, Member, SignedIn } from './guard';
 import { Text } from './phone';
+import { LabsService } from './labs';
 import { PrescriptionsService } from './prescriptions';
+import { clock } from './clock';
 
 class FactDto {
   @IsIn(['allergy', 'condition']) kind: 'allergy' | 'condition';
@@ -27,6 +29,7 @@ class CorrectionDto {
 export class RecordsService {
   constructor(
     private readonly db: Db, private readonly access: AccessService, private readonly prescriptions: PrescriptionsService,
+    private readonly labs: LabsService,
   ) {}
 
   private async build(q: Queryable, patientId: string) {
@@ -50,6 +53,7 @@ export class RecordsService {
       conditions: facts.filter((f) => f.kind === 'condition'),
       visits,
       prescriptions: await this.prescriptions.list(q, patientId),
+      labs: await this.labs.list(q, patientId),
     };
   }
 
@@ -100,6 +104,9 @@ export class RecordsService {
       const { rows: [v] } = await c.query(
         'INSERT INTO visits (patient_id, membership_id, diagnosis, notes) VALUES ($1,$2,$3,$4) RETURNING id',
         [patientId, actor.membership!.id, dto.diagnosis, dto.notes?.trim() ?? '']);
+      // الزيارة تنهي موعد اليوم
+      await c.query(`UPDATE appointments SET status = 'done' WHERE membership_id = $1 AND patient_id = $2 AND date = $3
+        AND status IN ('pending','confirmed','arrived')`, [actor.membership!.id, patientId, clock.today()]);
       await audit(c, actor, { action: 'record.visit', targetType: 'patient', targetId: patientId });
       return v;
     });
