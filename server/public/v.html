@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>التحقق من وصفة ورقية</title>
+<link rel="stylesheet" href="/v.css">
+</head>
+<body>
+<main>
+  <h1>التحقق من وصفة ورقية</h1>
+  <p id="state" role="status">جارٍ التحقق…</p>
+  <div id="card" class="card" hidden></div>
+  <form id="form" hidden>
+    <div id="items"></div>
+    <button type="button" id="send" class="second">إرسال رمز إلى هاتف المريض</button>
+    <label>رمز المريض<input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required></label>
+    <label>اسم الصيدلية<input id="name" maxlength="160" required></label>
+    <label>هاتف الصيدلية<input id="phone" inputmode="tel" maxlength="20" required></label>
+    <label class="check"><input id="stamped" type="checkbox" required> هذه الورقة الأصلية، وختمتُ خانة الحصة</label>
+    <button id="give">تسجيل الصرف</button>
+  </form>
+</main>
+<script src="/v.js"></script>
+</body>
+</html>
